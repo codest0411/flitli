@@ -1,6 +1,6 @@
 """flitli do: the CLI-first agent loop, shell safety, the folder index,
 the app catalog and the browser wrapper. No network."""
-
+ 
 from __future__ import annotations
 
 import asyncio
