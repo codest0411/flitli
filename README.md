@@ -81,6 +81,27 @@ To let it use websites, install [agent-browser](https://github.com/vercel-labs/a
 
 No key yet? `flitli do --provider fake "hi"` runs a scripted demo with no network.
 
+## Search local files offline
+
+Search file and folder names without a model, API key or internet connection.
+
+```sh
+flitli search "resume"
+flitli search "*.pdf"
+flitli search "invoice" --limit 5
+flitli search "project" --refresh
+```
+
+Matching ignores case. All words must occur in the same name. Quote wildcards
+so your shell passes them to Flitli. Folder paths end with a separator.
+The default limit is 30 results. Use a positive integer to change it.
+
+The first search builds the local index in the configured data directory.
+It covers common home folders such as Documents and Downloads, falling back
+to the home directory if none exist. It skips some folders and has depth
+and size limits. The index refreshes after an hour. Use `--refresh` to see
+recent changes immediately. Searches check names only, never file contents.
+
 ## How it works
 
 ```mermaid
@@ -155,9 +176,79 @@ Nothing else: no telemetry, no screenshots. With Ollama and typed tasks, nothing
 
 ```
 src/flitli/
-  cli.py          the flitli command: do, doctor, languages
+  cli.py          the flitli command: do, live, search, doctor, languages
   config.py       settings, providers and their keys
   languages.py    22 Indian languages and their codes
+  llm/            one small adapter per API format (OpenAI-style, Claude, Gemini, Sarvam, Azure)
+  voice/          speech-to-text, spoken replies, microphone
+  hands/          the agent loop, shell, app CLIs, browser, folder index
+vendor/agent-browser/   browser automation CLI by Vercel Labs (Apache-2.0)
+tests/            offline tests: python -m pytest
+```
+
+## Roadmap and open issues
+
+This is what we are building next. Each item is a good first issue or a bigger project; comment on the matching [GitHub issue](https://github.com/harshbopaliya/flitli/issues) or open one before you start, so two people do not build the same thing.
+
+### Voice and languages
+- [ ] **Spoken replies in all 22 languages.** Sarvam's voices cover 11; add a fallback voice for Assamese, Bodo, Dogri, Kashmiri, Konkani, Maithili, Manipuri, Nepali, Sanskrit, Santali, Sindhi and Urdu.
+- [ ] **Translate for small models.** Before planning, translate the task to English with `sarvam-translate:v1` when the model is a small offline one, and translate the answer back.
+- [ ] **Hands-free talk.** A wake word or a global push-to-talk key for `flitli do`, with voice activity detection instead of pressing Enter.
+- [ ] **Answers in Indian numbering and dates** (lakh, crore, DD/MM/YYYY) in replies.
+- [ ] **Offline Indian-language speech** with an on-device model, so voice never leaves the computer.
+
+### The app for everyone
+- [ ] **Windows app first.** `flitli live` puts the Flitli icon on screen with a shortcut and spoken yes/no. Still to do: start it with Windows, a tray menu, and a single installer.
+- [ ] **One-click installers** for Windows (signed MSI), macOS (notarized DMG) and Linux (AppImage), with keys saved in the system keychain.
+- [ ] **First-run setup in your language**: pick a language, paste one key, try a sample task.
+- [ ] **Android companion** to speak a task from the phone to the computer.
+
+### Hands: CLI first, screen last
+- [ ] **Our own screen agent** for the `gui` step: see the screen, find the target, click and type, with confirmation before anything irreversible. Today `gui` tells the user what to click instead.
+- [ ] **More app CLIs** in `src/flitli/hands/apps.py`: Microsoft Office through PowerShell COM, Tally, WhatsApp Desktop deep links, Photoshop scripting, OBS WebSocket, Zoom, and Indian government and banking tools where a CLI or API exists.
+- [ ] **Settings without the GUI**: Wi-Fi, Bluetooth, volume, brightness, dark mode, default apps, through each OS's command line.
+- [ ] **Smart pointing**: point at something and say "this one" or "open that", like Google's smart mouse, by combining the pointer position with what the screen agent sees.
+- [ ] **Browser sign-ins**: reuse the user's own browser profile with agent-browser's `--auto-connect`, so sites where they are signed in just work.
+- [ ] **Undo**: record what each command changed (files moved, created, renamed) and offer "undo the last task".
+- [ ] **Hand back to the CLI**: when the screen agent finishes a step, return control to `flitli do` with a text summary instead of ending the task.
+- [ ] **Smarter folder index**: watch for file changes instead of rebuilding every hour, and add file types and dates to searches ("PDFs from last week").
+
+### Models
+- [ ] **Google Vertex AI** with a service account or `gcloud` sign-in.
+- [ ] **Native Amazon Bedrock** (Converse API with AWS credentials), for models that are not on Bedrock's OpenAI-compatible endpoint.
+- [ ] **Pick the model for the user**: route short tasks to a small fast model and long ones to a large model, and fall back to another provider when one fails.
+- [ ] **Usage and cost per task**, shown in rupees.
+
+### Quality and safety
+- [ ] **Real-world test suite**: 100 everyday tasks in 10 languages, run against several models, with success rate and cost published in `BENCHMARKS.md`.
+- [ ] **CI on GitHub Actions** for Windows, macOS and Linux.
+- [ ] **A safer shell**: run risky commands in a sandbox or a dry run first, and show the user a plain-language preview ("this will delete 3 files").
+- [ ] **Accessibility**: screen-reader friendly output and voice-only use for people who cannot use a keyboard or mouse.
+
+### Done
+- [x] `flitli do`: shell commands, app CLIs and the browser (agent-browser), with the screen as the last step
+- [x] Speech in all 22 scheduled Indian languages with Sarvam, and spoken replies in 11
+- [x] 20 model providers, cloud and local, in one small adapter layer
+- [x] Local JSON index of the user's folders
+- [x] Confirmation before risky shell commands
+- [x] v0.3: a fresh, lean codebase written for Flitli (about 2,000 lines, one runtime dependency)
+
+## Contributing
+
+Contributions are welcome, from first-timers too. The short version:
+
+1. **Pick an issue** from the [open issues](https://github.com/harshbopaliya/flitli/issues) (new here? try a [`good first issue`](https://github.com/harshbopaliya/flitli/issues?q=is%3Aopen+label%3A%22good+first+issue%22)) and comment **"I'm picking this"** with a one-line plan, so nobody else builds the same thing. Unclaimed after 7 days without an update, it is free again.
+2. **Fork the repo and create a feature branch** from the latest `main`, named `<type>/<issue>-<short-description>`, for example `feat/12-indian-number-format` or `fix/31-sarvam-timeout`. Never work on `main`.
+3. **Make the change with offline tests**, run `python -m pytest tests`, and **pull the latest `main` into your branch** at least once a day and right before opening the PR (`git fetch upstream && git rebase upstream/main`).
+4. **Open a pull request** to `main` with `Closes #<issue>` in the description and fill in the template: what changed, how you tested it.
+5. **Respond to review**; the PR is squash-merged.
+
+The full guide, with commit message style and the project's safety rules, is in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE). Third-party code and its licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+ their codes
   llm/            one small adapter per API format (OpenAI-style, Claude, Gemini, Sarvam, Azure)
   voice/          speech-to-text, spoken replies, microphone
   hands/          the agent loop, shell, app CLIs, browser, folder index
