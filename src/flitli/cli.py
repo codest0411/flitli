@@ -287,21 +287,3 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, languages.LanguageError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
- languages Flitli understands and speaks")
-    lang.set_defaults(func=cmd_languages)
-    return p
-
-
-def main(argv: list[str] | None = None) -> int:
-    from .config import load_env_files
-
-    argv = sys.argv[1:] if argv is None else argv
-    if not argv or argv[0].startswith("--") and argv[0] not in ("--version", "-h", "--help"):
-        argv = ["do", *argv]  # plain `flitli` asks what to do
-    args = build_parser().parse_args(argv)
-    load_env_files()
-    try:
-        return int(args.func(args) or 0)
-    except (ConfigError, languages.LanguageError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
