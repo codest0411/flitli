@@ -118,11 +118,13 @@ flitli search --type pdf --watch
 
 The agent understands `find "photos from yesterday"` and `find "PDFs from last week"`.
 Last week means the previous Monday through Sunday in local time. Types use
-file extensions. Filters return regular files. Ordinary name searches keep
-the cached index until `--refresh` or hourly expiry. Refreshes, filtered
-searches, and agent `find` actions update incrementally by reusing unchanged
-directory listings and checking file metadata (name, size, extension, and
-modification time) locally.
+file extensions. Filters return regular files. In agent queries, use `from`
+before a date. For example, `meeting today` matches both words in the name,
+while `meeting from today` filters by modification date.
+
+Plain name and wildcard searches reuse the cached index until `--refresh`
+or hourly expiry. Refreshes and metadata filters reuse unchanged directory
+listings and check file size, extension and modification time locally.
 
 `--watch` polls every 30 seconds until Ctrl+C and prints changed result lists.
 

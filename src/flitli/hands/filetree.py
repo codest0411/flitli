@@ -53,7 +53,7 @@ KIND_ALIASES: dict[str, set[str]] = {
     "documents": DOC_EXTS,
     "audio": AUDIO_EXTS,
 }
-_DATE_PHRASE = re.compile(r"(.+?)\s+(?:from\s+)?(today|yesterday|last[- ]week)", re.I)
+_DATE_PHRASE = re.compile(r"(.+?)\s+from\s+(today|yesterday|last[- ]week)", re.I)
 
 
 def default_roots() -> list[Path]:
@@ -324,13 +324,13 @@ class FileTree:
         kind: str = "",
         modified: str = "",
         min_bytes: int = 0,
-        refresh: bool = True,
+        refresh: bool = False,
     ) -> list[str]:
         """Search the index with incremental refresh and optional type, date and size filters."""
         if limit < 1:
             return []
         pattern, kind, modified = parse_find_query(pattern, kind=kind, modified=modified)
-        data = self.sync() if refresh else self.load()
+        data = self.load(refresh=bool(refresh or kind or modified or min_bytes))
         if not (kind or modified or min_bytes):
             return self._match_entries(data, pattern, limit)
 

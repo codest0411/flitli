@@ -169,6 +169,43 @@ def test_filetree_find_date_and_type_filters(tmp_path):
     assert ft._date_bounds("last-week", date(2026, 1, 1)) == (date(2025, 12, 22), date(2025, 12, 29))
 
 
+def test_plain_find_reuses_cache_until_stale(tmp_path, monkeypatch):
+    root = tmp_path / "Documents"
+    root.mkdir()
+    path = root / "notes.txt"
+    path.touch()
+    tree = FileTree(tmp_path / "data", [root])
+    tree.load()
+    sync = tree.sync
+    calls = []
+
+    def count_sync():
+        calls.append(1)
+        return sync()
+
+    monkeypatch.setattr(tree, "sync", count_sync)
+    assert tree.find("notes") == [str(path)]
+    assert tree.find("*.txt") == [str(path)]
+    assert not calls
+    tree.data["built"] = 0
+    assert tree.find("notes") == [str(path)]
+    assert len(calls) == 1
+    assert tree.find("*", kind="txt") == [str(path)]
+    assert len(calls) == 2
+
+
+def test_find_date_suffix_requires_from(tmp_path):
+    root = tmp_path / "Documents"
+    root.mkdir()
+    literal = root / "meeting today.txt"
+    literal.touch()
+    (root / "meeting.txt").touch()
+    tree = FileTree(tmp_path / "data", [root])
+    assert tree.find("meeting today") == [str(literal)]
+    assert ft.parse_find_query("meeting from today") == ("meeting", "", "today")
+    assert ft.parse_find_query("meeting last week") == ("meeting last week", "", "")
+
+
 def test_filetree_incremental_sync_and_edits(tmp_path, monkeypatch):
     root = tmp_path / "Documents"
     sub = root / "sub"
@@ -202,15 +239,15 @@ def test_filetree_incremental_sync_and_edits(tmp_path, monkeypatch):
     a = sub / "a.pdf"
     a.touch()
     _tick(sub)
-    assert tree.find("*.pdf") == [str(a)]
+    assert tree.find("*.pdf", refresh=True) == [str(a)]
     assert scanned == [sub]
     b = a.rename(sub / "b.pdf")
     _tick(sub)
-    assert tree.find("*.pdf") == [str(b)]
+    assert tree.find("*.pdf", refresh=True) == [str(b)]
     b.unlink()
     sub.rmdir()
     _tick(root)
-    assert tree.find("*.pdf") == []
+    assert tree.find("*.pdf", refresh=True) == []
     assert str(sub) not in tree.data["folders"]
     assert str(sub) not in tree.data["stamps"]
 
@@ -259,7 +296,7 @@ def test_filetree_truncation_recovers_and_multi_root(tmp_path):
     tree = FileTree(tmp_path / "data", [first, second])
     partial = tree.sync(max_entries=1)
     assert partial["truncated"] is True
-    assert len(tree.find("*.pdf")) == 2
+    assert len(tree.find("*.pdf", refresh=True)) == 2
 
 
 def test_agent_find_date_and_type(tmp_path):
