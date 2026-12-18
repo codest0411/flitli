@@ -33,6 +33,7 @@ from typing import Callable
 
 from ..llm.base import Message
 from .elements import Numbering, Perception, changes
+from .guard import RiskGuard, combine
 from .watch import changed
 
 MAX_STEPS = 25
@@ -213,6 +214,7 @@ class ScreenAgent:
     delta: bool = DELTA  # same window as last turn: send only the changed controls
     dry_run: bool = False  # plan and highlight steps without moving the mouse or typing
     printer: Callable[[str], None] = print  # where the dry-run plan is printed
+    guard: object | None = None  # RiskGuard; defaults to offline rules-only check
 
     def _read(self):
         """(the front window's controls or None, how they were got)."""
@@ -467,7 +469,12 @@ class ScreenAgent:
         if act.sx is not None:
             self.hooks.point(act.sx, act.sy, label)
         self.hooks.log(f"{act.action}: {label}")
-        if act.risky:
+        guard = self.guard if self.guard is not None else RiskGuard()
+        verdict = combine(act.risky, await guard.check(act, act.control_label))
+        if verdict.decision == "block":
+            reason = verdict.reason or label
+            return f"blocked by safety guard: {reason}. Nothing more was done on screen."
+        if verdict.decision == "ask":
             if not self.hooks.confirm(label):
                 return f"the user said no to: {label}. Nothing more was done on screen."
             self._left_at = None  # answering may move the mouse; that is not a take-over

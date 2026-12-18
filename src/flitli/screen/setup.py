@@ -4,13 +4,13 @@ screen can't be used right now."""
 
 from __future__ import annotations
 
-import os
 import sys
 from typing import Callable
 
 from .. import languages
 from ..config import Config, ConfigError
 from .agent import ScreenAgent, ScreenHooks
+from .guard import RiskGuard
 
 
 def screen_model(cfg: Config):
@@ -21,9 +21,6 @@ def screen_model(cfg: Config):
 
     strong = get_model(cfg.screen_spec(), cfg)
     fast = get_model(cfg.screen_fast, cfg) if cfg.screen_fast else None
-    for m in (strong, fast):
-        if hasattr(m, "reasoning"):  # a screen step is a quick pick from a list: little thinking needed
-            m.reasoning = os.environ.get("FLITLI_SCREEN_REASONING", "none")
     return Router(fast=fast, strong=strong) if fast else strong
 
 
@@ -46,12 +43,15 @@ def make_gui(cfg: Config, language: str, confirm: Callable[[str], bool],
         import mss  # noqa: F401  (the screen extra)
         import PIL  # noqa: F401
 
+        from ..llm import get_model
         from . import capture
         from .control import Windows
         from .elements import Reader
         from .watch import Watcher
 
         model = screen_model(cfg)
+        guard_model = get_model(cfg.screen_guard_model, cfg) if (cfg.screen_guard and cfg.screen_guard_model) else None
+        guard = RiskGuard(model=guard_model, enabled=cfg.screen_guard)
         control = Windows()
     except ConfigError as exc:
         return unavailable(str(exc))
@@ -60,5 +60,5 @@ def make_gui(cfg: Config, language: str, confirm: Callable[[str], bool],
     agent = ScreenAgent(model, capture.take, control,
                         ScreenHooks(point=point, confirm=confirm, log=log, stopped=stopped, show=show),
                         language=languages.name(language) if language else "English",
-                        watcher=Watcher(), reader_factory=Reader, dry_run=dry_run)
+                        watcher=Watcher(), reader_factory=Reader, dry_run=dry_run, guard=guard)
     return agent.run

@@ -17,7 +17,7 @@ import os
 import sys
 
 from . import __version__, languages
-from .config import VENDORS, Config, ConfigError, load
+from .config import VENDORS, VOICE_LAYERS, Config, ConfigError, load
 
 
 
@@ -115,8 +115,11 @@ def run_task(args, cfg: Config, task: str) -> int:
         from .screen.setup import make_gui
 
         gui = make_gui(cfg, language, confirm, log=log, dry_run=bool(getattr(args, "dry_run", False)))
+    browser_profile = bool(getattr(args, "browser_profile", False)) or os.environ.get("FLITLI_BROWSER_PROFILE", "") == "1"
+    browser_cdp = (getattr(args, "browser_cdp", None) or os.environ.get("FLITLI_BROWSER_CDP", "") or "").strip()
     agent = DoAgent(model, Hooks(confirm=confirm, say=say, log=log, gui=gui), cfg.data_dir, language=language,
-                    cwd=args.cwd or os.getcwd(), max_turns=cfg.max_turns)
+                    cwd=args.cwd or os.getcwd(), max_turns=cfg.max_turns,
+                    browser_profile=browser_profile, browser_cdp=browser_cdp)
     print(f"Model: {model.name}" + (f"  |  Language: {languages.name(language)}" if language else ""), flush=True)
     try:
         outcome = asyncio.run(agent.run(task))
@@ -141,8 +144,12 @@ def friendly(exc: BaseException) -> str:
 
     text = scrub(str(exc)) or type(exc).__name__
     if isinstance(exc, ModelError):
-        if "HTTP 401" in text or "HTTP 403" in text:
+        if "HTTP 401" in text:
             return f"the model provider refused the key ({text}). Check the key in your .env file."
+        if "HTTP 403" in text:
+            if "Try one of:" in text:
+                return f"the model provider refused access ({text})."
+            return f"the model provider refused access ({text}). Check your key or run `flitli models`."
         if "HTTP 404" in text:
             return f"model not found ({text}). Check the model name after the colon in --provider."
         if "HTTP 429" in text:
@@ -176,21 +183,55 @@ def cmd_live(args) -> int:
 
 
 def cmd_search(args) -> int:
-    from .hands.filetree import FileTree
+    from .hands.filetree import FileTree, parse_find_query
 
-    pattern = args.pattern.strip()
+    if args.pattern is None and not (args.type or args.modified or args.min_bytes):
+        print("error: enter a pattern or metadata filter", file=sys.stderr)
+        return 2
+    pattern = args.pattern.strip() if args.pattern is not None else "*"
     if not pattern:
         print("error: enter a non-empty search pattern", file=sys.stderr)
         return 2
     if args.limit < 1:
         print("error: --limit must be at least 1", file=sys.stderr)
         return 2
+    if args.min_bytes < 0:
+        print("error: --min-bytes cannot be negative", file=sys.stderr)
+        return 2
 
+    _, parsed_kind, parsed_modified = parse_find_query(pattern, kind=args.type, modified=args.modified)
+    has_filters = bool(parsed_kind or parsed_modified or args.min_bytes)
     tree = FileTree(load(args.config).data_dir)
     try:
-        if args.refresh:
-            tree.load(refresh=True)
-        matches = tree.search(pattern, limit=args.limit)
+        if args.watch:
+            def show(hits: list[str]) -> None:
+                print("\n".join(hits) if hits else "No matches found in the local index.", flush=True)
+
+            try:
+                tree.watch(
+                    pattern,
+                    limit=args.limit,
+                    kind=args.type,
+                    modified=args.modified,
+                    min_bytes=args.min_bytes,
+                    on_change=show,
+                )
+            except KeyboardInterrupt:
+                return 0
+            return 0
+        if has_filters:
+            matches = tree.find(
+                pattern,
+                limit=args.limit,
+                kind=args.type,
+                modified=args.modified,
+                min_bytes=args.min_bytes,
+                refresh=True,
+            )
+        else:
+            if args.refresh:
+                tree.sync()
+            matches = tree.search(pattern, limit=args.limit)
     except OSError as exc:
         print(f"error: could not access the local index: {exc}", file=sys.stderr)
         return 1
@@ -249,6 +290,43 @@ def cmd_doctor(args) -> int:
     return 0
 
 
+def cmd_models(args) -> int:
+    import json
+
+    from .llm import list_configured_models
+
+    cfg = load(args.config)
+    results = list_configured_models(cfg, provider=args.provider or "")
+    if not results:
+        if args.json:
+            print("{}")
+        else:
+            print("No model keys configured. Set a key (e.g. OPENAI_API_KEY) or pass --provider ollama.")
+        return 0
+    if args.json:
+        payload = {
+            vendor: ({"status": status, "models": val} if status != "error" else {"status": status, "error": val})
+            for vendor, status, val in results
+        }
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        for i, (vendor, status, val) in enumerate(results):
+            if i:
+                print()
+            print(f"{vendor}:")
+            if status == "ok":
+                if val:
+                    for name in val:
+                        print(f"  {name}")
+                else:
+                    print("  (none returned)")
+            elif status == "unknown":
+                print("  unknown (no listing endpoint)")
+            else:
+                print(f"  error: {val}")
+    return 1 if all(status == "error" for _, status, _ in results) else 0
+
+
 def cmd_languages(args) -> int:
     from .voice.tts import VOICES
 
@@ -270,12 +348,14 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--voice", action="store_true", help="speak the task into the microphone")
     d.add_argument("--voice-file", help="read the spoken task from a 16-bit WAV file")
     d.add_argument("--stt", help="speech-to-text, e.g. sarvam:saaras:v4 (default when SARVAM_API_KEY is set)")
-    d.add_argument("--voice-layer", choices=("sarvam", "gemini-live"), help="who hears you and speaks replies (default: sarvam if its key is set, else gemini-live)")
+    d.add_argument("--voice-layer", choices=VOICE_LAYERS, help="who hears you and speaks replies (default: sarvam if its key is set, else gemini-live, else openai-live)")
     d.add_argument("--language", help="your language code (hi, ta, bn, ...) or auto (default)")
     d.add_argument("--speak", action="store_true", help="say replies aloud with the voice layer")
     d.add_argument("--screen", help="model that looks at the screen for gui steps, e.g. anthropic:claude-sonnet-5-5")
     d.add_argument("--no-screen", action="store_true", help="never use the mouse and keyboard; commands and browser only")
     d.add_argument("--dry-run", action="store_true", help="plan and highlight screen steps without clicking or typing")
+    d.add_argument("--browser-profile", action="store_true", help="attach to your running signed-in Chrome (--auto-connect) after asking permission")
+    d.add_argument("--browser-cdp", help="attach to a Chrome DevTools port or URL (--cdp) after asking permission")
     d.add_argument("--cwd", help="folder commands run in (default: the current folder)")
     d.add_argument("--max-turns", type=int, help="most steps before giving up (default 15)")
     d.add_argument("--quiet", action="store_true", help="hide each step")
@@ -285,7 +365,7 @@ def build_parser() -> argparse.ArgumentParser:
     lv = sub.add_parser("live", help="the Flitli icon floats above every app: click it, speak, it does the task")
     lv.add_argument("--provider", help="vendor:model, e.g. anthropic:claude-sonnet-5-5")
     lv.add_argument("--stt", help="speech-to-text, e.g. sarvam:saaras:v4")
-    lv.add_argument("--voice-layer", choices=("sarvam", "gemini-live"), help="who hears you and speaks replies (default: sarvam if its key is set, else gemini-live)")
+    lv.add_argument("--voice-layer", choices=VOICE_LAYERS, help="who hears you and speaks replies (default: sarvam if its key is set, else gemini-live, else openai-live)")
     lv.add_argument("--language", help="your language code (hi, gu, ta, ...) or auto (default)")
     lv.add_argument("--cwd", help="folder new files go in (default: your home folder)")
     lv.add_argument("--max-turns", type=int, help="most steps per task (default 15)")
@@ -298,9 +378,13 @@ def build_parser() -> argparse.ArgumentParser:
     lv.set_defaults(func=cmd_live)
 
     search = sub.add_parser("search", help="find local files and folders offline by name")
-    search.add_argument("pattern", help='words or a quoted wildcard pattern such as "*.pdf"')
+    search.add_argument("pattern", nargs="?", help='words or a quoted wildcard pattern such as "*.pdf"')
+    search.add_argument("--type", default="", help="file extension or group, e.g. pdf or image")
+    search.add_argument("--modified", choices=("today", "yesterday", "last-week"), default="")
+    search.add_argument("--min-bytes", type=int, default=0, help="minimum file size in bytes")
     search.add_argument("--limit", type=int, default=30, help="maximum results (default 30)")
     search.add_argument("--refresh", action="store_true", help="rebuild the index before searching")
+    search.add_argument("--watch", action="store_true", help="watch for folder changes until Ctrl+C")
     search.add_argument("--config", help="config file (default ~/.config/flitli/config.toml)")
     search.set_defaults(func=cmd_search)
 
@@ -313,6 +397,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     lang = sub.add_parser("languages", help="list the languages Flitli understands and speaks")
     lang.set_defaults(func=cmd_languages)
+
+    mods = sub.add_parser("models", help="list models available for your configured keys")
+    mods.add_argument("--provider", help="check a single provider, e.g. openai, anthropic, gemini, ollama")
+    mods.add_argument("--json", action="store_true", help="print the model list as JSON")
+    mods.add_argument("--config", help="config file (default ~/.config/flitli/config.toml)")
+    mods.set_defaults(func=cmd_models)
     return p
 
 
