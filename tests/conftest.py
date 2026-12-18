@@ -16,7 +16,8 @@ def clean_env(monkeypatch, tmp_path):
         monkeypatch.delenv(var, raising=False)
     for var in (
         "FLITLI_PROVIDER", "FLITLI_STT", "FLITLI_LANGUAGE", "FLITLI_SARVAM_MODE",
-        "FLITLI_FAKE_REPLIES", "FLITLI_SCREEN_GUARD", "FLITLI_SCREEN_GUARD_MODEL",
+        "FLITLI_FAKE_REPLIES", "FLITLI_BROWSER_PROFILE", "FLITLI_BROWSER_CDP",
+        "FLITLI_SCREEN_GUARD", "FLITLI_SCREEN_GUARD_MODEL",
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("FLITLI_CONFIG", str(tmp_path / "no-config.toml"))

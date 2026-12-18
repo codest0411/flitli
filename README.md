@@ -19,7 +19,7 @@ Flitli is an open-source voice agent for your computer. Say what you want in Hin
 
 It is built for people who are not technical. They never see a terminal, a command or a model name. Under the hood Flitli works through the command line and the browser's text wherever it can, because that is faster and far cheaper than reading screenshots.
 
-It works with any AI model: OpenAI (including `gpt-6.1-terra`, the model behind OpenAI Skydive), Claude, Gemini, Sarvam, DeepSeek, Kimi, Mistral, Grok, MiniMax, models on Azure or Amazon Bedrock, anything on OpenRouter, or a free model on your own computer with Ollama.
+It works with any AI model: Claude (the default, `claude-sonnet-5-5`), OpenAI, Gemini, Sarvam, DeepSeek, Kimi, Mistral, Grok, MiniMax, models on Azure or Amazon Bedrock, anything on OpenRouter, or a free model on your own computer with Ollama.
 
 > **Status: early preview.** Flitli is young and changes quickly. Please [open an issue](https://github.com/harshbopaliya/flitli/issues) when something breaks.
 
@@ -35,7 +35,7 @@ It works with any AI model: OpenAI (including `gpt-6.1-terra`, the model behind 
 | Screen agent in any Windows app: reads the app's buttons and fields, clicks by number, screenshots only when needed | preview |
 | See what it does: orange pointer with a flying butterfly, click ripples, letter-by-letter typing, step captions, glowing screen edge | preview |
 | Instant commands with no model call ("scroll down", "ctrl s dabao") | preview |
-| Choice of voice layer: Sarvam or Gemini Live | preview |
+| Choice of voice layer: Sarvam, Gemini Live or OpenAI live | preview |
 | A one-click app with a mic button | [on the roadmap](https://github.com/harshbopaliya/flitli/issues/23) |
 
 ## Quick start
@@ -53,13 +53,14 @@ Put a key for Indian-language speech and one for a model (any model in [Models](
 
 ```bash
 SARVAM_API_KEY=...                  # https://dashboard.sarvam.ai
-OPENAI_API_KEY=...                  # or CLAUDE_API_KEY, GEMINI_API_KEY (also Gemini Live voice), ...
+CLAUDE_API_KEY=...                  # or OPENAI_API_KEY (also OpenAI live voice), GEMINI_API_KEY (also Gemini Live voice), ...
 ```
 
 Environment variables work too, and win over the file. Check what Flitli found:
 
 ```bash
 flitli doctor
+flitli models                       # list the models your configured keys can use
 ```
 
 Then just run `flitli` and type tasks one after another, or ask once:
@@ -82,7 +83,7 @@ Want to see it first, with no keys? `flitli live --demo` plays a scripted tour o
 
 Only the Flitli icon appears, small, above every app in the bottom-right corner. Click it (or press Ctrl+Alt+O from any app) and speak; it stops listening when you pause, does the task, and answers aloud. A thin ring around the icon shows that it is listening, working or speaking. When it needs your OK it asks aloud; say "haan" or "nahi" (or click the icon for yes). While it works on screen you see everything: an orange arrow with the butterfly flies to each spot, a ripple shows each click, a bubble shows the text as it is typed, a caption says the current step, and the screen edge glows. It reuses an app that is already open, asks once before opening one, types into a new tab instead of your open work, and never closes what you had open without asking. Move the mouse, click the icon, or press Esc twice to stop. Right-click it to type a task or quit.
 
-To let it use websites, install [agent-browser](https://github.com/vercel-labs/agent-browser) once: `npm install -g agent-browser && agent-browser install`.
+To let it use websites, install [agent-browser](https://github.com/vercel-labs/agent-browser) once: `npm install -g agent-browser && agent-browser install`. To act on a site where you are already signed in, opt in with `flitli do --browser-profile "..."` (or `--browser-cdp 9222`): Flitli asks permission first, tells you what the model can see, and never enters passwords.
 
 No key yet? `flitli do --provider fake "hi"` runs a scripted demo with no network.
 
@@ -105,7 +106,28 @@ The first search builds the local index in the configured data directory.
 It covers common home folders such as Documents and Downloads, falling back
 to the home directory if none exist. It skips some folders and has depth
 and size limits. The index refreshes after an hour. Use `--refresh` to see
-recent changes immediately. Searches check names only, never file contents.
+recent changes immediately. Searches never read file contents.
+
+### File type, size and local modification date
+
+```sh
+flitli search --type pdf --modified last-week
+flitli search --type image --modified yesterday
+flitli search "invoice" --min-bytes 1024 --limit 5
+flitli search --type pdf --watch
+```
+
+The agent understands `find "photos from yesterday"` and `find "PDFs from last week"`.
+Last week means the previous Monday through Sunday in local time. Types use
+file extensions. Filters return regular files. In agent queries, use `from`
+before a date. For example, `meeting today` matches both words in the name,
+while `meeting from today` filters by modification date.
+
+Plain name and wildcard searches reuse the cached index until `--refresh`
+or hourly expiry. Refreshes and metadata filters reuse unchanged directory
+listings and check file size, extension and modification time locally.
+
+`--watch` polls every 30 seconds until Ctrl+C and prints changed result lists.
 
 ## How it works
 
@@ -128,7 +150,7 @@ The model writes one action per line (`run`, `app`, `browser`, `find`, `tree`, `
 3. **The browser** through [agent-browser](https://github.com/vercel-labs/agent-browser): the page comes back as text with a reference for each element, so the model clicks `@e3` instead of reading a screenshot.
 4. **The screen**, only for what none of the above can reach. Flitli reads the front window's buttons and fields from Windows UI Automation (about 50 ms) and the model answers "click #12", so most steps need no screenshot; a picture is sent only when the list is not enough. Plain commands such as "scroll down" or "ctrl s dabao" run at once with no model call. Flitli also watches the screen live (several frames a second, compared in a few milliseconds), shows the model the newest frame once the screen settles, and runs each step the moment the model has written it, even mid-answer. The butterfly flies to each spot first; risky steps ask you; moving the mouse or pressing Esc twice stops it.
 
-**It knows your folders.** An index of your Desktop, Documents, Downloads and other common folders is saved in `~/.flitli/filetree.json` and refreshed every hour, so "my resume" is one lookup. The index stays on your computer; only matching paths go to the model.
+**It knows your folders.** An index of your Desktop, Documents, Downloads and other common folders is saved in `~/.flitli/filetree.json` with file sizes, types and modification times, and updated incrementally when folders change or after an hour, so "my resume" or "photos from yesterday" is one lookup. The index stays on your computer; only matching paths go to the model.
 
 **It keeps going when the network does not.** Rate limits, overloaded servers and dropped connections are retried up to three times. Long tasks keep the latest results whole and shorten older ones, and a model that keeps repeating the same steps is stopped. Each task ends with the number of steps and tokens used.
 
@@ -138,24 +160,24 @@ The model writes one action per line (`run`, `app`, `browser`, `find`, `tree`, `
 
 | | Languages | How |
 |---|---|---|
-| Understanding your voice | All 22 scheduled languages (Assamese, Bengali, Bodo, Dogri, Gujarati, Hindi, Kannada, Kashmiri, Konkani, Maithili, Malayalam, Manipuri, Marathi, Nepali, Odia, Punjabi, Sanskrit, Santali, Sindhi, Tamil, Telugu, Urdu), English and mixed speech such as Hinglish | Sarvam `saaras:v4`, up to 30 seconds per task; or Gemini Live `gemini-transcribe-live-1` (no Tamil or Urdu yet) |
+| Understanding your voice | All 22 scheduled languages (Assamese, Bengali, Bodo, Dogri, Gujarati, Hindi, Kannada, Kashmiri, Konkani, Maithili, Malayalam, Manipuri, Marathi, Nepali, Odia, Punjabi, Sanskrit, Santali, Sindhi, Tamil, Telugu, Urdu), English and mixed speech such as Hinglish | Sarvam `saaras:v4`, up to 30 seconds per task; or Gemini Live `gemini-transcribe-live-1` (no Tamil or Urdu yet); or OpenAI live `gpt-4o-transcribe` |
 | Typing | Any language the model reads; the script you type in sets the reply language | the model |
-| Speaking the reply (`--speak`) | Bengali, English, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu | Sarvam Bulbul, or Gemini Live `gemini-4-live` (also Urdu, not Odia); other languages are printed |
+| Speaking the reply (`--speak`) | Bengali, English, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu | Sarvam Bulbul, or Gemini Live `gemini-4-live` / OpenAI live `gpt-realtime` (also Urdu, not Odia); other languages are printed |
 
 `flitli languages` lists them. `--language ta` fixes the language instead of detecting it. `FLITLI_SARVAM_MODE=codemix` keeps Hinglish as spoken (also `translit`, `verbatim`, `translate`). `FLITLI_SARVAM_SPEAKER` picks the voice.
 
 ## Models
 
-Flitli splits the work. **The voice layer only listens and speaks**; it never does the task. Pick it with `--voice-layer` or `voice_layer = "..."`: `sarvam` (the default when `SARVAM_API_KEY` is set) or `gemini-live` (Gemini Live, used when only `GEMINI_API_KEY` is set). **The brain is any model you like**: one `vendor:model` string picks it, with `--provider`, `FLITLI_PROVIDER` or `provider = "..."` in `~/.config/flitli/config.toml`. With none set, Flitli thinks with the first of OpenAI (`gpt-6.1-terra`, the model behind OpenAI Skydive), Claude, Gemini or Sarvam whose key it finds, and Sarvam talks.
+Flitli splits the work. **The voice layer only listens and speaks**; it never does the task. Pick it with `--voice-layer` or `voice_layer = "..."`: `sarvam` (the default when `SARVAM_API_KEY` is set), `gemini-live` (Gemini Live, used when `GEMINI_API_KEY` is set and Sarvam's is not) or `openai-live` (OpenAI Realtime, used when only `OPENAI_API_KEY` is set). **The brain is any model you like**: one `vendor:model` string picks it, with `--provider`, `FLITLI_PROVIDER` or `provider = "..."` in `~/.config/flitli/config.toml`. With none set, Flitli thinks with the first of Claude (`claude-sonnet-5-5`), Gemini or Sarvam whose key it finds; any other model, OpenAI included, is one `--provider` away.
 
-The screen agent (for apps with no command line) uses `--screen` or `FLITLI_SCREEN`, else OpenAI, Claude or Gemini when their key is set. It mostly reads a text list of the app's controls, so a fast model works well: `--screen openai:gpt-6-luna` is quick and cheap. OpenAI reasoning models think a little for the main task (`FLITLI_OPENAI_REASONING`, default `low`) and not at all for screen steps (`FLITLI_SCREEN_REASONING`, default `none`). If your OpenAI project has no access to `gpt-6.1-terra`, pick another model, for example `--provider openai:gpt-6.1-sol`. `flitli doctor` shows which model does what. Keys are read from environment variables (or a `.env` file) and never written anywhere.
+The screen agent (for apps with no command line) uses `--screen` or `FLITLI_SCREEN`, else Claude or Gemini when their key is set. It mostly reads a text list of the app's controls, so a fast model works well, for example `--screen gemini:gemini-3.5-flash`. `flitli doctor` shows which model does what. Keys are read from environment variables (or a `.env` file) and never written anywhere.
 
 | Vendor | Example | Key |
 |---|---|---|
 | Sarvam | `sarvam:sarvam-105b` | `SARVAM_API_KEY` |
 | Google Gemini | `gemini:gemini-3.5-flash` | `GEMINI_API_KEY` |
 | Anthropic Claude | `anthropic:claude-sonnet-5-5` | `ANTHROPIC_API_KEY` |
-| OpenAI | `openai:gpt-6.1-terra` | `OPENAI_API_KEY` |
+| OpenAI | `openai:<model>` | `OPENAI_API_KEY` |
 | Azure OpenAI / AI Foundry | `azure:<deployment>` | `AZURE_OPENAI_API_KEY` and `FLITLI_AZURE_BASE_URL` |
 | Amazon Bedrock | `bedrock:<model id>` | `AWS_BEARER_TOKEN_BEDROCK` (region: `FLITLI_BEDROCK_BASE_URL`) |
 | DeepSeek | `deepseek:<model>` | `DEEPSEEK_API_KEY` |
@@ -168,14 +190,14 @@ The screen agent (for apps with no command line) uses `--screen` or `FLITLI_SCRE
 | Vercel AI Gateway | `vercel:<vendor>/<model>` | `AI_GATEWAY_API_KEY` |
 | Ollama, LM Studio, vLLM (on your computer) | `ollama:qwen3` | none |
 
-Model names change often; check each provider's current list. A server on another address: `FLITLI_<VENDOR>_BASE_URL`, for example `FLITLI_OLLAMA_BASE_URL=http://127.0.0.1:11434/v1`. Plain `http://` is accepted only for this computer.
+Model names change often; run `flitli models` to list the models your keys can use. A server on another address: `FLITLI_<VENDOR>_BASE_URL`, for example `FLITLI_OLLAMA_BASE_URL=http://127.0.0.1:11434/v1`. Plain `http://` is accepted only for this computer.
 
 ## What leaves your computer
 
 | Who gets it | What | When |
 |---|---|---|
 | The model you picked | Your task, the output of the commands it ran (cut to a few thousand characters), a few matching paths from the folder index, web pages as text | Every step of a task |
-| The voice layer (Sarvam or Gemini Live) | Your recorded voice (up to 30 seconds); with `--speak`, the reply text | Each spoken task and reply |
+| The voice layer (Sarvam, Gemini Live or OpenAI live) | Your recorded voice (up to 30 seconds); with `--speak`, the reply text | Each spoken task and reply |
 | The screen model, for gui steps | Screenshots of your screen | Each step in an app with no command line |
 
 Nothing else: no telemetry, and no screenshots unless a step needs the screen agent (`--no-screen` turns it off). With Ollama and typed tasks, nothing leaves your computer at all.
@@ -184,7 +206,7 @@ Nothing else: no telemetry, and no screenshots unless a step needs the screen ag
 
 ```
 src/flitli/
-  cli.py          the flitli command: do, live, search, doctor, languages
+  cli.py          the flitli command: do, live, search, models, doctor, languages
   config.py       settings, providers and their keys
   languages.py    22 Indian languages and their codes
   llm/            one small adapter per API format (OpenAI-style, Claude, Gemini, Sarvam, Azure)
@@ -281,7 +303,7 @@ These 25 issues come from studying how OpenAI Skydive and the open-source agents
 - [x] Screen agent for any Windows app: UI Automation controls list, click by number, live screen watcher, steps run while the model writes
 - [x] See what it does: pointer, butterfly, click ripples, typing bubble, captions, edge glow, and `flitli live --demo`
 - [x] Instant commands without a model call, and a careful-helper rule set (reuse open apps, ask before opening, never close your work)
-- [x] OpenAI first as the brain (`gpt-6.1-terra`), and a choice of voice layer (Sarvam or Gemini Live)
+- [x] Any model as the brain (Claude Sonnet 5.5 by default), and a choice of voice layer (Sarvam, Gemini Live or OpenAI live)
 - [x] v0.3: a fresh, lean codebase written for Flitli (about 2,000 lines, one runtime dependency)
 
 ## Contributing
